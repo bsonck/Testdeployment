@@ -70,6 +70,7 @@ body.guestmode{padding-bottom:24px}
 .out2{background:var(--line);color:var(--ink)}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.kv b{overflow-wrap:anywhere}
 .step{font-weight:800;font-size:16px;margin:8px 0 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border-radius:12px;font-weight:600;text-decoration:none;background:var(--line);color:var(--ink)}.btn.go{background:var(--blue);color:#fff}
 label.chk{display:flex;align-items:center;gap:10px;font-weight:400;font-size:15px}label.chk input{width:24px;height:24px;min-height:0}
 label{display:grid;gap:4px;font-size:14px;font-weight:600}
 .gps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -103,6 +104,7 @@ nav button.cur{color:var(--ink);box-shadow:inset 0 3px 0 var(--blue)}
   </section>
 
   <section id="v-vis" class="view">
+    <div class="card"><h2>Application visiteur</h2><p class="small muted">Une page unique pour le visiteur : présence, identification, localisation et Wi-Fi. Elle s'ouvre en scannant le QR code généré ci-dessous, ou depuis ce bouton.</p><a class="btn go" href="visiteur.html" id="openVisApp">Ouvrir l'application visiteur</a></div>
     <div id="visQr" class="card" hidden></div>
     <form id="fVis" class="card">
       <h2>Enregistrer un visiteur</h2>
@@ -1772,7 +1774,8 @@ function visitorPayload(v) {
   if (v.share && S.guestWifi.ssid) o.w = {s: S.guestWifi.ssid, k: S.guestWifi.sec === 'nopass' ? '' : S.guestWifi.pass, e: S.guestWifi.sec};
   return o;
 }
-const visitorUrl = v => location.origin + location.pathname + '#v=' + b64e(visitorPayload(v));
+const visitorAppUrl = () => new URL('visiteur.html', location.href).href.split('#')[0];
+const visitorUrl = v => visitorAppUrl() + '#v=' + b64e(visitorPayload(v));
 function renderVis() {
   const sel = $('#visBld'), keep = sel.value;
   sel.innerHTML = S.buildings.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
@@ -1795,7 +1798,7 @@ function renderVis() {
       <div class="qr">${qrSvg(wifiText(w))}<b>${esc(w.ssid)}</b>${w.sec === 'nopass' ? '<span class="small">Réseau ouvert</span>' : `<span class="small">Mot de passe : ${esc(w.pass)}</span>`}</div>
       <div class="acts"><button data-full="wifi">Plein écran</button></div>
       <p class="step">2. Application visiteur</p>` : ''}
-    <p class="small muted">Le visiteur scanne ce code : l'app s'ouvre sur son téléphone avec ses informations${w ? ' et l\'accès Wi-Fi' : ''}. Il y indique qu'il est sur site ou qu'il quitte le site.</p>
+    <p class="small muted">Le visiteur scanne ce code : l'application visiteur s'ouvre sur son téléphone avec ses informations${w ? ' et l\'accès Wi-Fi' : ''}. Il y indique s'il est présent ou absent et règle sa localisation.</p>
     <div class="qr">${qrSvg(visitorUrl(v))}<b>Application visiteur</b></div>
     <div class="acts"><button data-full="app" class="go">Plein écran</button><button id="visDone">Nouveau visiteur</button></div>`;
 }
@@ -2300,10 +2303,11 @@ if (S.alert || S.countdown) { startWatch(); keepAwake(true); }
 netLoop();
 tidyVisits();
 render();
-addEventListener('hashchange', () => { if (location.hash === '#presence') handlePresence(); else if (location.hash.startsWith('#v=')) handleVisitorLink(); });
+const toVisitorApp = () => location.replace(visitorAppUrl() + location.hash);
+addEventListener('hashchange', () => { if (location.hash === '#presence') handlePresence(); else if (location.hash.startsWith('#v=')) toVisitorApp(); });
 if (location.hash === '#presence') handlePresence();
-else if (location.hash.startsWith('#v=')) handleVisitorLink();
-else if (S.guestView && S.guest) enterGuest();
+else if (location.hash.startsWith('#v=')) toVisitorApp();
+else if (S.guestView) { S.guestView = false; save(); }
 if (!isSecureContext) warn('Cette page n\'est pas ouverte en HTTPS : le téléphone bloquera le GPS. Ouvrez-la depuis son adresse en ligne (https://…).');
 }
 </script>
