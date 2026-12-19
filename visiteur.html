@@ -185,7 +185,7 @@ function syncSensors() {
 function detect() {
   const r = {inside: null, via: [], wifi: null, gps: null, d: null};
   let measured = false;
-  if (V.useWifi && hasNets() && net.at && !net.busy) { measured = true; r.wifi = net.type !== 'cellular' && !!net.ip && V.b.w.includes(net.ip); if (r.wifi) r.via.push('Wi-Fi du site'); }
+  if (V.useWifi && hasNets() && net.at && !net.busy && (net.ip || net.type === 'cellular')) { measured = true; r.wifi = net.type !== 'cellular' && !!net.ip && V.b.w.includes(net.ip); if (r.wifi) r.via.push('Wi-Fi du site'); }
   if (V.useGps && hasLoc() && pos) { measured = true; r.d = dist(pos.lat, pos.lng, V.b.la, V.b.lo); r.gps = r.d <= V.b.r + Math.min(pos.acc || 0, 30); if (r.gps) r.via.push(`à ${Math.round(r.d)} m`); }
   if (measured) r.inside = !!(r.wifi || r.gps);
   return r;
@@ -303,6 +303,7 @@ document.addEventListener('click', e => {
     stopGps(); localStorage.removeItem(KEY); V = {log: []}; hostDefaults(); b.removeAttribute('data-sure'); b.textContent = 'Effacer mes données de ce téléphone'; toast('Données effacées.'); syncSensors();
   }
 });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && V.useWifi && hasNets()) checkNet(); });
 document.addEventListener('change', e => {
   if (e.target.id === 'useWifi') { V.useWifi = e.target.checked; save(); syncSensors(); }
   if (e.target.id === 'useGps') { V.useGps = e.target.checked; save(); syncSensors(); }

@@ -76,6 +76,7 @@ body.guestmode{padding-bottom:24px}
 .sw input{appearance:none;-webkit-appearance:none;width:52px;height:30px;min-height:0;border-radius:15px;background:var(--line);border:0;padding:0;position:relative;flex:none;cursor:pointer;transition:background .2s}
 .sw input::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s}
 .sw input:checked{background:var(--green)}.sw input:checked::after{left:25px}.sw input:disabled{opacity:.4}
+a.tel{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:12px;background:var(--green);color:#fff;font-weight:700;text-decoration:none;white-space:nowrap;font-variant-numeric:tabular-nums}
 label.chk{display:flex;align-items:center;gap:10px;font-weight:400;font-size:15px}label.chk input{width:24px;height:24px;min-height:0}
 label{display:grid;gap:4px;font-size:14px;font-weight:600}
 .gps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -1495,11 +1496,13 @@ if (!Array.isArray(S.log)) {
   });
   S.log.sort((a, b) => b.at - a.at);
 }
-function logEv(ev, name, kind, bid, via) {
-  S.log.unshift({at: Date.now(), ev, name: name || 'Inconnu', kind: kind || 'employe', bid: bid || null, bname: S.buildings.find(b => b.id === bid)?.name || '', via});
+function logEv(ev, name, kind, bid, via, at = Date.now()) {
+  S.log.unshift({at, ev, name: name || 'Inconnu', kind: kind || 'employe', bid: bid || null, bname: S.buildings.find(b => b.id === bid)?.name || '', via});
+  S.log.sort((a, b) => b.at - a.at);
   S.log = S.log.filter(x => x.at > Date.now() - 30 * 86400000).slice(0, 500);
 }
-let autoCand = null;   // détection automatique : un changement n'est journalisé qu'après 60 s stables
+let autoCand = null;   // détection automatique : changement candidat, confirmé après 20 s de mesures concordantes
+delete S.autoLogged;   // remplacé par S.autoState {key, at}, remis à zéro chaque jour
 // Points de rassemblement retirés de cette version : « en sécurité » se fait par confirmation.
 S.points = [];
 // Détection automatique : Wi-Fi et GPS activés séparément (reprise de l'ancien réglage commun)
@@ -1595,7 +1598,7 @@ function presence() {
   const r = {inside: null, building: null, via: [], wifi: null, gps: null, near: null, d: null};
   if (!S.buildings.length || !autoOn()) return r;
   let measured = false;
-  if (S.useWifi && anyNets() && net.at) {
+  if (S.useWifi && anyNets() && net.at && (net.ip || net.type === 'cellular')) {
     measured = true;
     const hit = net.type !== 'cellular' && net.ip ? netOf(net.ip) : null;
     r.wifi = !!hit;
@@ -2033,7 +2036,7 @@ function renderIn() {
   const box = $('#inBox'); if (!box) return;
   tidyVisits();
   const mp = myPresence(), p = mp.p, people = [];
-  if (mp.in) people.push({bid: mp.building?.id || null, html: `<b>${esc(S.me || 'Moi')} (moi)</b><span class="small muted">${mp.auto ? 'détecté : ' + esc(mp.via) : 'déclaré à ' + hm(mp.at)}</span>`});
+  if (mp.in) people.push({bid: mp.building?.id || null, html: `<b>${esc(S.me || 'Moi')} (moi)</b><span class="small muted">${S.profile?.tel ? esc(S.profile.tel) + ' · ' : ''}${mp.auto ? 'détecté : ' + esc(mp.via) : 'déclaré à ' + hm(mp.at)}</span>`});
   visitorsIn().forEach(v => people.push({bid: v.bid || null, id: v.id, html: `<b>${esc(fullName(v))}</b><span class="small muted">Visiteur${v.societe ? ' · ' + esc(v.societe) : ''} · <a href="tel:${esc(v.tel)}">${esc(v.tel)}</a>${v.host ? ' · visite ' + esc(v.host) : ''} · arrivé à ${hm(v.inAt)}</span>`}));
   const row = x => `<div class="row"><span class="dot s"></span><div class="n">${x.html}</div>${x.id ? `<button data-vout="${esc(x.id)}">Départ</button>` : ''}</div>`;
   const known = new Set(S.buildings.map(b => b.id));
@@ -2041,8 +2044,14 @@ function renderIn() {
   const loose = people.filter(x => !x.bid || !known.has(x.bid));
   if (loose.length || !S.buildings.length) groups.push({name: S.buildings.length ? 'Bâtiment non précisé' : 'Sur site', list: loose});
   const n = people.length;
+  const telHref = t => String(t || '').replace(/[^0-9+]/g, '');
+  const tel = t => (t && telHref(t) ? `<a class="tel" href="tel:${esc(telHref(t))}">${esc(t)}</a>` : '<span class="small muted">pas de numéro</span>');
+  const onsite = [];
+  if (mp.in) onsite.push({name: (S.me || 'Moi') + ' (moi)', tel: S.profile?.tel, sub: mp.building?.name || ''});
+  visitorsIn().forEach(v => onsite.push({name: fullName(v), tel: v.tel, sub: 'Visiteur' + (v.societe ? ' · ' + v.societe : '') + (S.buildings.find(b => b.id === v.bid) ? ' · ' + S.buildings.find(b => b.id === v.bid).name : '')}));
+  const onsiteHtml = onsite.map(x => `<div class="row"><span class="dot s"></span><div class="n"><b>${esc(x.name)}</b><span class="small muted">${esc(x.sub)}</span></div>${tel(x.tel)}</div>`).join('');
   const meLine = mp.in ? '' : `<p class="small"><span class="dot ${mp.in === false ? 'a' : ''}"></span> Vous : ${mp.in === false ? (mp.manual ? 'absent (déclaré)' : 'hors des bâtiments') : 'présence inconnue'}</p>`;
-  box.innerHTML = `<div class="card"><h2>Sur site</h2><p class="pres">${n} personne${n > 1 ? 's' : ''}</p>${meLine}${autoOn() && S.buildings.length ? presLines(p) + presActs() : ''}
+  box.innerHTML = `<div class="card"><h2>Sur site</h2><p class="pres">${n} personne${n > 1 ? 's' : ''} présente${n > 1 ? 's' : ''}</p>${onsiteHtml || '<p class="muted">Personne n\'est connu comme présent.</p>'}${meLine}${autoOn() && S.buildings.length ? presLines(p) + presActs() : ''}
       <p class="small muted">Version un seul téléphone : seule la présence de ce téléphone est détectée automatiquement ; les visiteurs apparaissent quand ils sont enregistrés à l'accueil.</p></div>`
     + groups.map(g => `<div class="card"><h2>${esc(g.name)} <span class="muted small">· ${g.list.length} présent${g.list.length > 1 ? 's' : ''}</span></h2>${g.list.map(row).join('') || '<p class="muted">Personne n\'est connu comme présent.</p>'}</div>`).join('');
 }
@@ -2062,23 +2071,33 @@ function renderJournal() {
   box.innerHTML = html;
 }
 /** Entrées et sorties détectées automatiquement (Wi-Fi / GPS), journalisées après 60 s de stabilité. */
-/** Entrées et sorties détectées automatiquement (Wi-Fi et/ou GPS), journalisées après 60 s de stabilité. */
+/** Entrées et sorties détectées automatiquement (Wi-Fi et/ou GPS).
+ *  - l'état journalisé repart de zéro chaque jour (une arrivée le lendemain est bien inscrite) ;
+ *  - un changement est confirmé après 20 s de mesures concordantes, à l'heure de sa première observation ;
+ *  - au GPS, une marge de 15 m évite les entrées/sorties en rafale au bord du rayon. */
 function autoJournal() {
   if (S.guestView) return;
   const p = presence(); if (p.inside === null) { autoCand = null; return; }
-  const key = p.inside ? 'in:' + p.building.id : 'out';
+  const L = S.autoState && S.autoState.at >= dayStart() ? S.autoState : null;
+  let key = p.inside ? 'in:' + p.building.id : 'out';
+  if (key === 'out' && L?.key.startsWith('in:') && p.wifi !== true && p.gps === false) {
+    const b = S.buildings.find(x => x.id === L.key.slice(3));
+    if (b && hasLoc(b) && pos && dist(pos.lat, pos.lng, b.lat, b.lng) <= b.radius + Math.min(pos.acc || 0, 30) + 15) key = L.key;
+  }
+  if (L && L.key === key) { autoCand = null; return; }
   if (!autoCand || autoCand.key !== key) { autoCand = {key, since: Date.now()}; return; }
-  if (S.autoLogged === key || Date.now() - autoCand.since < 60000) return;
-  const was = S.autoLogged; S.autoLogged = key;
-  if (key === 'out' && (!was || was === 'out')) { save(); return; }     // pas de « sortie » sans entrée détectée
-  // ce qui a été mesuré : Wi-Fi et/ou GPS
+  if (Date.now() - autoCand.since < 20000) return;
+  const was = L?.key, at = autoCand.since;
+  S.autoState = {key, at};
+  autoCand = null;
+  if (key === 'out' && !was?.startsWith('in:')) { save(); return; }     // pas de « sortie » sans entrée détectée
   const src = [];
   if (p.wifi !== null) src.push(p.wifi ? `Wi-Fi « ${p.via.find(v => v.startsWith('Wi-Fi'))?.slice(8, -2) || ''} »` : 'Wi-Fi : autre réseau');
   if (p.gps !== null) src.push(p.gps ? `GPS à ${Math.round(p.d)} m` : `GPS à ${Math.round(p.d)} m du bâtiment`);
   const via = 'détection ' + src.join(' · ');
-  if (key !== 'out' && was && was !== 'out' && was !== key) logEv('out', S.me, S.profile?.type, was.slice(3), via);
-  logEv(key === 'out' ? 'out' : 'in', S.me, S.profile?.type, key === 'out' ? was.slice(3) : p.building.id, via);
-  save(); renderJournal();
+  if (key !== 'out' && was?.startsWith('in:')) logEv('out', S.me, S.profile?.type, was.slice(3), via, at);
+  logEv(key === 'out' ? 'out' : 'in', S.me, S.profile?.type, key === 'out' ? was.slice(3) : p.building.id, via, at);
+  save(); renderJournal(); renderIn();
 }
 function renderBuildings() {
   const p = presence();
@@ -2294,6 +2313,7 @@ ticker = setInterval(() => {
   else if (S.countdown || S.alert) { renderBand(); renderAlert(); }
   autoJournal();
 }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.useWifi && anyNets()) checkNet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (S.alert || S.countdown || !$('#show').hidden)) keepAwake(true); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#show').hidden) hideQr(); });
 
